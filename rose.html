@@ -22,6 +22,7 @@ h1{position:fixed;top:max(6vh,28px);left:0;right:0;margin:0;text-align:center;po
   font:700 clamp(52px,min(17vw,13vh),140px)/1.05 "Dancing Script",cursive;color:#ffe6ef;
   text-shadow:0 0 18px #ff5a8a,0 0 42px #c2185b88;
   clip-path:inset(-40% 100% -40% 0);animation:write 2.8s 3.2s ease-out forwards}
+h1{transition:opacity .5s}h1.away{opacity:0}
 @keyframes write{to{clip-path:inset(-40% -15% -40% -15%)}}
 p.hint{position:fixed;left:0;right:0;bottom:84px;margin:0;text-align:center;color:var(--soft);font-size:14px;pointer-events:none;opacity:0;animation:fade 1s 6.5s forwards}
 @keyframes fade{to{opacity:.85}}
@@ -49,8 +50,8 @@ const camera=new THREE.PerspectiveCamera(38,1,.1,100);
 const controls=new THREE.OrbitControls(camera,cv);
 controls.enableDamping=true;controls.enablePan=false;
 controls.autoRotate=!still;controls.autoRotateSpeed=1.4;
-controls.minDistance=2;controls.maxDistance=7;
-controls.minPolarAngle=.25;controls.maxPolarAngle=Math.PI*.8;
+controls.minDistance=4.2;controls.maxDistance=8.5;
+controls.minPolarAngle=.75;controls.maxPolarAngle=1.85;
 
 // light
 scene.add(new THREE.HemisphereLight(0xffe3ee,0x2a0a1a,.75));
@@ -147,6 +148,10 @@ function resize(){
   camera.updateProjectionMatrix();controls.update();
 }
 addEventListener('resize',resize);resize();
+// the name steps aside while the rose is being turned, then comes back
+const nameEl=document.getElementById('name');let back;
+controls.addEventListener('start',()=>{clearTimeout(back);nameEl.classList.add('away');});
+controls.addEventListener('end',()=>{back=setTimeout(()=>nameEl.classList.remove('away'),1800);});
 
 let start=performance.now();
 const ease=t=>1-Math.pow(1-t,3);
