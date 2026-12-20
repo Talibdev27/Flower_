@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>For Odina</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=DM+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#fdeef3;--soft:#d9a9c4;--accent:#e0457a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:radial-gradient(120% 80% at 50% 60%,#3a0d26 0%,#1a0612 55%,#0c030a 100%);color:var(--ink);font:16px/1.5 "DM Sans",system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab}
+#c:active{cursor:grabbing}
+h1{position:fixed;top:max(6vh,28px);left:0;right:0;margin:0;text-align:center;pointer-events:none;
+  font:700 clamp(64px,17vw,140px)/1.05 "Dancing Script",cursive;color:#ffe6ef;
+  text-shadow:0 0 18px #ff5a8a,0 0 42px #c2185b88;
+  clip-path:inset(-40% 100% -40% 0);animation:write 2.8s 3.2s ease-out forwards}
+@keyframes write{to{clip-path:inset(-40% -15% -40% -15%)}}
+p.hint{position:fixed;left:0;right:0;bottom:84px;margin:0;text-align:center;color:var(--soft);font-size:14px;pointer-events:none;opacity:0;animation:fade 1s 6.5s forwards}
+@keyframes fade{to{opacity:.85}}
+nav{position:fixed;left:0;right:0;bottom:max(18px,env(safe-area-inset-bottom));display:flex;justify-content:center;padding:0 16px}
+button{font:600 16px "DM Sans",system-ui,sans-serif;min-height:44px;padding:0 22px;border-radius:999px;border:1px solid var(--accent);background:var(--accent);color:#2a0612;cursor:pointer}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:var(--soft);font-size:15px}
+</style>
+<div id="load">Opening…</div>
+<canvas id="c" aria-label="A 3D rose. Drag to turn it."></canvas>
+<h1 id="name">Odina</h1>
+<p class="hint">Drag to turn the rose</p>
+<nav><button id="again">Bloom again</button></nav>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const cv=document.getElementById('c');
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+renderer.outputEncoding=THREE.sRGBEncoding;
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(38,1,.1,100);
+const controls=new THREE.OrbitControls(camera,cv);
+controls.enableDamping=true;controls.enablePan=false;
+controls.autoRotate=!still;controls.autoRotateSpeed=1.4;
+controls.minDistance=2;controls.maxDistance=7;
+controls.minPolarAngle=.25;controls.maxPolarAngle=Math.PI*.8;
+
+// light
+scene.add(new THREE.HemisphereLight(0xffe3ee,0x2a0a1a,.75));
+const key=new THREE.DirectionalLight(0xffffff,1.1);key.position.set(2,4,3);scene.add(key);
+const rim=new THREE.DirectionalLight(0xff7aa8,.9);rim.position.set(-3,1,-3);scene.add(rim);
+const glow=new THREE.PointLight(0xff4f7b,1.2,6);glow.position.set(0,.4,0);scene.add(glow);
+
+const rose=new THREE.Group();scene.add(rose);
+
+/* a curved petal: base at the origin, facing +z, edges cupped toward the centre */
+function petalGeo(w,h,cup,curl,dark,light){
+  const g=new THREE.PlaneGeometry(1,1,14,18);
+  const p=g.attributes.position,cols=[];
+  const c0=new THREE.Color(dark).convertSRGBToLinear(),c1=new THREE.Color(light).convertSRGBToLinear(),c=new THREE.Color();
+  for(let i=0;i<p.count;i++){
+    const u=p.getX(i)*2;            // -1..1 across
+    const v=p.getY(i)+.5;           // 0..1 up
+    const prof=Math.pow(Math.sin(Math.PI*(.12+.88*Math.min(v,1))*.62+.25),1.2); // narrow base, wide top
+    let x=u*w*.5*(.3+.7*prof);
+    let y=v*h-(u*u)*h*.14*v*v;      // rounded top
+    let z=-cup*u*u*w*.5*(.4+.6*v)   // cup
+          +curl*Math.pow(v,3)*h;    // tip rolls outward
+    p.setXYZ(i,x,y,z);
+    c.copy(c0).lerp(c1,Math.pow(v,1.4)*.85+Math.abs(u)*.1);
+    cols.push(c.r,c.g,c.b);
+  }
+  g.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));
+  g.computeVertexNormals();
+  return g;
+}
+const petalMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:.55,metalness:0});
+const greenMat=new THREE.MeshStandardMaterial({color:new THREE.Color(0x2f7d45).convertSRGBToLinear(),side:THREE.DoubleSide,roughness:.6});
+
+// petals, layer by layer, inner ones tight and outer ones opening wide
+const petals=[];
+const L=8,golden=2.39996;
+let idx=0;
+for(let l=0;l<L;l++){
+  const n=l<3?3:5;
+  const k=l/(L-1);
+  for(let j=0;j<n;j++){
+    const w=.32+k*.42,h=.55+k*.35;
+    const geo=petalGeo(w,h,1.35-k*.8,.02+k*.3,0x5a0318,k<.4?0xc8143f:0xe8365f);
+    const m=new THREE.Mesh(geo,petalMat);
+    const pivot=new THREE.Group();
+    pivot.rotation.y=idx*golden;
+    m.position.z=.01+k*.09;
+    m.position.y=-k*.1;
+    pivot.add(m);rose.add(pivot);
+    petals.push({m,closed:.02+k*.1,open:.03+Math.pow(k,1.8)*.72,delay:(1-k)*.0+k*.35});
+    idx++;
+  }
+}
+// sepals under the head
+for(let j=0;j<5;j++){
+  const g=petalGeo(.13,.3,.3,.25,0x1f5a30,0x3f9a55);
+  const m=new THREE.Mesh(g,greenMat);const pv=new THREE.Group();
+  pv.rotation.y=j*Math.PI*2/5+.3;m.position.set(0,-.18,.06);m.rotation.x=1.9;
+  pv.add(m);rose.add(pv);
+}
+// stem
+const curve=new THREE.CatmullRomCurve3([
+  new THREE.Vector3(0,-.2,0),new THREE.Vector3(.04,-.9,.02),new THREE.Vector3(-.05,-1.8,-.03),new THREE.Vector3(.02,-2.9,0)]);
+const stem=new THREE.Mesh(new THREE.TubeGeometry(curve,40,.035,10,false),greenMat);rose.add(stem);
+// leaves
+function leaf(t,ang,s){
+  const pnt=curve.getPoint(t);
+  const g=petalGeo(.5*s,.9*s,.25,.15,0x1d5a2f,0x4caf66);
+  const m=new THREE.Mesh(g,greenMat.clone());m.material.vertexColors=true;
+  const pv=new THREE.Group();pv.position.copy(pnt);pv.rotation.y=ang;
+  m.rotation.x=1.05;pv.add(m);rose.add(pv);
+}
+leaf(.42,.4,1);leaf(.62,3.4,.9);
+
+// sparkles drifting around
+const N=160,sp=new Float32Array(N*3),seed=[];
+for(let i=0;i<N;i++){const r=1.2+Math.random()*2.2,a=Math.random()*6.28,y=Math.random()*4-2.2;
+  sp.set([Math.cos(a)*r,y,Math.sin(a)*r],i*3);seed.push(Math.random()*6.28);}
+const spGeo=new THREE.BufferGeometry();spGeo.setAttribute('position',new THREE.BufferAttribute(sp,3));
+const dot=document.createElement('canvas');dot.width=dot.height=64;
+{const g=dot.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);
+ gr.addColorStop(0,'rgba(255,240,245,1)');gr.addColorStop(.3,'rgba(255,150,190,.6)');gr.addColorStop(1,'rgba(255,100,150,0)');
+ g.fillStyle=gr;g.fillRect(0,0,64,64);}
+const sparkles=new THREE.Points(spGeo,new THREE.PointsMaterial({size:.07,map:new THREE.CanvasTexture(dot),transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
+scene.add(sparkles);
+
+// layout: rose sits in the lower part, name above
+function resize(){
+  const w=innerWidth,h=innerHeight;
+  renderer.setSize(w,h,false);camera.aspect=w/h;
+  const portrait=h>w;
+  camera.position.set(0,1.9,portrait?6.6:4.6);
+  controls.target.set(0,portrait?-.25:-.45,0);
+  camera.updateProjectionMatrix();controls.update();
+}
+addEventListener('resize',resize);resize();
+
+let start=performance.now();
+const ease=t=>1-Math.pow(1-t,3);
+function bloom(now){
+  const T=still?1:Math.min(1,(now-start)/5200);
+  for(const p of petals){
+    const t=ease(Math.max(0,Math.min(1,(T-p.delay*.5)/(1-p.delay*.5))));
+    p.m.rotation.x=p.closed+(p.open-p.closed)*t;
+  }
+  const s=.55+.45*ease(Math.min(1,T*1.4));
+  rose.children.forEach(()=>{});
+  rose.scale.setScalar(1);
+  rose.position.y=.25;
+  rose.rotation.z=still?0:Math.sin(now/1800)*.03;
+  glow.intensity=.6+.8*T;
+  return s;
+}
+function loop(now){
+  bloom(now);
+  const a=sparkles.geometry.attributes.position;
+  if(!still)for(let i=0;i<N;i++){let y=a.getY(i)+.0025;if(y>2)y=-2.2;a.setY(i,y+Math.sin(now/900+seed[i])*.0008);}
+  a.needsUpdate=true;sparkles.rotation.y=now/12000;
+  controls.update();renderer.render(scene,camera);
+  requestAnimationFrame(loop);
+}
+document.getElementById('load').remove();
+requestAnimationFrame(loop);
+document.getElementById('again').addEventListener('click',()=>{
+  start=performance.now();
+  const n=document.getElementById('name');n.style.animation='none';void n.offsetWidth;
+  n.style.animation='write 2.8s 3.2s ease-out forwards';
+});
+}
+</script>
+</body>
+</html>
